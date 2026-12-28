@@ -1,27 +1,49 @@
 # DinDin
 
-App de gastos do casal, publicado só pelo GitHub Pages. Sem Netlify, sem servidor e sem senha.
+App de gastos do casal, publicado pelo GitHub Pages e sincronizado entre os
+dois celulares pelo Firebase (projeto separado, só do DinDin).
 
 ## Como funciona
 
-- O GitHub Pages entrega só os arquivos do app (`index.html`, `manifest.json` e ícones).
-- **Os dados ficam só no aparelho** onde o app é usado, guardados no navegador (`localStorage`, chave `dindin-state`).
-- **Não sincroniza entre celulares**: o que é lançado num aparelho não aparece no outro automaticamente.
-- Para levar os dados para outro aparelho (ou guardar uma cópia), usa **Perfil → Backup dos dados → Exportar backup** num celular e **Importar backup** no outro. O arquivo é um JSON (`dindin-backup-AAAA-MM-DD.json`); importar substitui os dados do aparelho, com confirmação antes.
-- Trocar de endereço (por exemplo, sair do endereço antigo para o do GitHub Pages) começa com os dados vazios naquele endereço, porque o navegador separa os dados por site. Nesse caso, exporta o backup no endereço antigo e importa no novo.
+- O GitHub Pages entrega os arquivos do app (`index.html`, `manifest.json` e ícones).
+- Os dados vivem num documento único do Firestore, `casais/principal`, com o
+  mesmo formato de sempre, e numa cópia no aparelho (`localStorage`, chave
+  `dindin-state`) para funcionar sem internet.
+- Login único do casal (email/senha, Firebase Auth): o mesmo email e a mesma
+  senha nos dois celulares. A sessão fica gravada no aparelho; dá para sair em
+  **Perfil → Sair da conta**.
+- O que um lança ou configura aparece no outro em tempo real. Sem internet,
+  continua lançando normalmente e sincroniza quando a conexão voltar.
+- Em **Perfil → Backup dos dados** dá para exportar/importar uma cópia JSON.
+  Importar substitui os dados e sincroniza a troca para o outro aparelho.
+
+## Ligar a sincronização (uma vez)
+
+1. Criar um projeto Firebase separado para o DinDin.
+2. Ativar **Authentication → Email/senha** e criar o **Firestore**.
+3. Colar a `firebaseConfig` do app Web no lugar do placeholder
+   `FIREBASE_CONFIG` dentro do `index.html` (procurar por `COLE_AQUI`).
+   Enquanto estiver com o placeholder, o app funciona só neste celular,
+   sem tela de login.
+4. Publicar as regras de `REGRAS-FIRESTORE.txt`: primeiro a versão inicial
+   temporária, criar a conta do casal pelo app, copiar o UID em
+   Authentication → Users e trocar pelas regras finais trancadas nesse UID.
 
 ## Arquivos
 
-- `index.html` - o app inteiro
+- `index.html` - o app inteiro (inclui a sincronização Firebase)
 - `manifest.json` - nome e ícones do app na tela inicial
 - `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` - ícones
+- `REGRAS-FIRESTORE.txt` - regras do Firestore (inicial e final)
 
 ## Publicar e atualizar
 
 1. Repositório `dindin` no GitHub, com os arquivos na raiz da branch `main`.
 2. Em **Settings → Pages**, publicar a partir da branch `main`, pasta `/ (root)`.
-3. Depois disso, cada alteração enviada para a `main` publica sozinha no GitHub Pages — é só abrir o endereço do Pages no celular e, se quiser, adicionar à tela inicial.
+3. Depois disso, cada alteração enviada para a `main` publica sozinha no GitHub Pages.
 
 ## Segurança
 
-Não há senha nem dados no servidor: os lançamentos existem só no aparelho e nos backups JSON que forem exportados. Guarda o arquivo de backup com cuidado, porque ele contém todos os lançamentos.
+A `firebaseConfig` no código não é segredo: quem protege os dados são as
+regras do Firestore, trancadas no UID da conta do casal, e a senha do casal.
+Guarda o arquivo de backup com cuidado, porque ele contém todos os lançamentos.

@@ -1,0 +1,47 @@
+DinDin — regras do Firestore (projeto separado do casal)
+========================================================
+
+Como usar:
+1. No console do Firebase, cria o projeto do DinDin, ativa Authentication
+   (Email/senha) e cria o Firestore.
+2. Cola primeiro a VERSÃO INICIAL TEMPORÁRIA abaixo e publica.
+3. Abre o app, usa "Criar conta do casal" uma única vez.
+4. No console, em Authentication > Users, copia o UID da conta criada.
+5. Troca pelas REGRAS FINAIS, substituindo COLE_O_UID_DO_CASAL_AQUI
+   pelo UID copiado, e publica de novo. A partir daí, só a conta do
+   casal lê e escreve os dados; ninguém mais entra, mesmo criando conta.
+
+------------------------------------------------------------
+VERSÃO INICIAL TEMPORÁRIA (só até criar a conta do casal)
+------------------------------------------------------------
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Temporário: qualquer conta logada acessa o documento do casal.
+    // Trocar pelas regras finais logo depois de criar a conta.
+    match /casais/principal {
+      allow read, write: if request.auth != null;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+------------------------------------------------------------
+REGRAS FINAIS (trancadas no UID da conta do casal)
+------------------------------------------------------------
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /casais/principal {
+      allow read, write: if request.auth != null
+        && request.auth.uid == 'COLE_O_UID_DO_CASAL_AQUI';
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

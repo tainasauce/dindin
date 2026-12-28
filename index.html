@@ -95,6 +95,16 @@ body.light .btn.danger{background:#ffe3df;color:#b3261e}
 .who p{color:var(--muted);font-weight:700}
 .who .row{justify-content:center}
 .note{color:var(--muted);font-size:13px;font-weight:700;line-height:1.5}
+.authBox{position:fixed;inset:0;background:var(--bg);z-index:90;display:none;place-items:center;padding:24px;overflow:auto}
+.authBox.on{display:grid}
+.authBox form{width:min(420px,100%);text-align:center}
+.authBox img{width:104px;height:104px;border-radius:28px}
+.authBox h2{font-size:34px;letter-spacing:-.04em;margin:16px 0 8px}
+.authBox p{color:var(--muted);font-weight:700;line-height:1.45}
+.authBox .field{text-align:left}
+.authBox .btn{width:100%;min-height:54px;margin-top:16px}
+.authBox .linkBtn{background:transparent;color:var(--lime2);font-weight:900;padding:14px 10px 4px}
+.authBox .err{color:var(--red);min-height:22px}
 @media(max-width:380px){.big{font-size:48px}.cats{grid-template-columns:1fr 1fr}.cat{padding:13px}}
 
 /* Ajuste responsivo DinDin */
@@ -225,6 +235,23 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 </style>
 </head>
 <body>
+<div class="authBox" id="authBox">
+  <form id="authForm">
+    <img src="icon-512.png" alt="DinDin">
+    <h2>DinDin</h2>
+    <p id="authIntro">Entra com o email e a senha do casal.<br>Os gastos sincronizam nos dois celulares.</p>
+    <div class="field"><label>Email do casal</label>
+      <input id="authEmail" type="email" autocomplete="email" placeholder="casal@email.com" required>
+    </div>
+    <div class="field"><label>Senha</label>
+      <input id="authPassword" type="password" autocomplete="current-password" placeholder="••••••••" required>
+    </div>
+    <p class="err" id="authErr"></p>
+    <button class="btn" id="authSubmit" type="submit">Entrar</button>
+    <button class="linkBtn" id="authToggle" type="button">Primeiro acesso? Criar conta do casal</button>
+  </form>
+</div>
+
 <header class="top">
   <h1>Olá, casal 👋</h1>
   <button class="avatar" onclick="showView('settings')" aria-label="Abrir perfil"><img id="avatarPhoto" alt="" style="display:none"><b id="avatarLetter">T</b><span id="avatarName">Tainã</span></button>
@@ -294,8 +321,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     </div>
   </div>
   <div class="card">
+    <h3>Sincronização do casal</h3>
+    <p id="syncStatus">Preparando a sincronização…</p>
+    <p id="syncAccount"></p>
+    <div class="row"><button class="btn ghost" id="signOutBtn" style="display:none">Sair da conta</button></div>
+  </div>
+  <div class="card">
     <h3>Backup dos dados</h3>
-    <p>Os dados ficam só neste celular, sem sincronizar com outro aparelho. Exporta um backup para guardar ou levar para outro celular, e importa aqui para restaurar.</p>
+    <p>Além da sincronização entre os dois celulares, exporta um backup para guardar uma cópia. Importar substitui os dados e sincroniza a troca para o outro aparelho.</p>
     <div class="row">
       <button class="btn" onclick="exportBackup()">Exportar backup</button>
       <button class="btn ghost" onclick="document.getElementById('backupInput').click()">Importar backup</button>
@@ -494,7 +527,31 @@ function save(){
  state.updatedAt=Date.now();
  localStorage.setItem("dindin-state",JSON.stringify(state));
  render();
+ if(window.DinDinSync)window.DinDinSync.push(structuredClone(state));
 }
+function setSyncStatus(text,account=""){
+ const status=$("syncStatus"),acc=$("syncAccount"),out=$("signOutBtn");
+ if(status)status.textContent=text;
+ if(acc)acc.textContent=account;
+ if(out)out.style.display=account?"":"none";
+}
+function applyRemoteState(remote){
+ if(!remote||!Array.isArray(remote.categories)||!Array.isArray(remote.entries))return false;
+ if((parseInt(remote.updatedAt)||0)<=(parseInt(state.updatedAt)||0))return false;
+ const base=structuredClone(seed);
+ state={...base,...remote,
+  profiles:{...base.profiles,...(remote.profiles||{})},
+  goal:{...base.goal,...(remote.goal||{})}};
+ if(categoryFilter&&!state.categories.some(c=>c.id===categoryFilter))categoryFilter="";
+ localStorage.setItem("dindin-state",JSON.stringify(state));
+ render();
+ return true;
+}
+window.DinDinApp={
+ getState:()=>structuredClone(state),
+ applyRemoteState,
+ setSyncStatus
+};
 function exportBackup(){
  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
  const a=document.createElement("a");
@@ -510,14 +567,14 @@ function importBackup(input){
   try{
    const data=JSON.parse(String(reader.result||""));
    if(!data||!Array.isArray(data.categories)||!Array.isArray(data.entries))throw new Error("formato");
-   if(!confirm("Importar este backup? Ele substitui os dados que estão neste celular."))return;
+   if(!confirm("Importar este backup? Ele substitui os dados atuais e sincroniza para o outro celular."))return;
    const base=structuredClone(seed);
    state={...base,...data,
     profiles:{...base.profiles,...(data.profiles||{})},
     goal:{...base.goal,...(data.goal||{})}};
    categoryFilter="";
    save();
-   alert("Backup importado. Os dados agora estão neste celular.");
+   alert("Backup importado e sincronizando para o outro celular.");
   }catch(e){alert("Esse arquivo não é um backup válido do DinDin.")}
  };
  reader.readAsText(file);
@@ -809,6 +866,200 @@ function saveNames(){
  save();
 }
 render();
+</script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,setPersistence,browserLocalPersistence,onAuthStateChanged,
+ signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut}
+ from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,
+ doc,onSnapshot,setDoc}
+ from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* firebaseConfig do projeto separado do DinDin (dindin-89798).
+   Valores públicos do app Web; quem protege os dados são as
+   regras do Firestore + login do casal. */
+const FIREBASE_CONFIG={
+ apiKey:"AIzaSyDfWAEVgrM9DN7PHLgwo8o8VuQlcnq3uvo",
+ authDomain:"dindin-89798.firebaseapp.com",
+ projectId:"dindin-89798",
+ storageBucket:"dindin-89798.firebasestorage.app",
+ messagingSenderId:"456081465413",
+ appId:"1:456081465413:web:3f83455bb6a9c4ddba032c"
+};
+
+const app=window.DinDinApp;
+const configured=!Object.values(FIREBASE_CONFIG).some(v=>String(v).includes("COLE_AQUI"));
+
+if(!configured){
+ app.setSyncStatus("Sincronização aguardando a configuração do Firebase. Por enquanto os dados ficam só neste celular.");
+}else{
+ const firebaseApp=initializeApp(FIREBASE_CONFIG);
+ const auth=getAuth(firebaseApp);
+ let db;
+ try{
+  db=initializeFirestore(firebaseApp,{
+   localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})
+  });
+ }catch(e){
+  db=getFirestore(firebaseApp);
+ }
+ const casalRef=doc(db,"casais","principal");
+
+ let currentUser=null;
+ let unsubscribe=null;
+ let pushTimer=null;
+ let pendingState=null;
+ let lastPushedUpdatedAt=0;
+ let creatingAccount=false;
+
+ const authBox=document.getElementById("authBox");
+ const authForm=document.getElementById("authForm");
+ const authErr=document.getElementById("authErr");
+ const authSubmit=document.getElementById("authSubmit");
+ const authToggle=document.getElementById("authToggle");
+ const authIntro=document.getElementById("authIntro");
+
+ function friendlyError(error){
+  const code=error&&error.code||"";
+  if(code.includes("invalid-credential")||code.includes("wrong-password")||code.includes("user-not-found"))
+   return "Email ou senha não conferem. Confere e tenta de novo.";
+  if(code.includes("email-already-in-use"))
+   return "Essa conta já existe. Volta para Entrar e usa a senha do casal.";
+  if(code.includes("weak-password"))
+   return "A senha precisa ter pelo menos 6 caracteres.";
+  if(code.includes("invalid-email"))
+   return "Esse email não parece válido.";
+  if(code.includes("network-request-failed"))
+   return "Sem internet agora. Conecta e tenta de novo.";
+  if(code.includes("too-many-requests"))
+   return "Muitas tentativas. Espera um pouco e tenta de novo.";
+  return "Não deu para entrar agora. Tenta de novo em instantes.";
+ }
+
+ async function flushPush(){
+  if(!currentUser||!pendingState)return;
+  const snapshot=pendingState;
+  pendingState=null;
+  lastPushedUpdatedAt=parseInt(snapshot.updatedAt)||0;
+  if(!navigator.onLine){
+   app.setSyncStatus("Sem internet: guardado neste celular e sincroniza quando a conexão voltar.",
+    "Conta do casal: "+(currentUser.email||""));
+  }else{
+   app.setSyncStatus("Sincronizando…","Conta do casal: "+(currentUser.email||""));
+  }
+  try{
+   await setDoc(casalRef,snapshot);
+   if(currentUser&&!pendingState)
+    app.setSyncStatus("Sincronizado com o outro celular ✔",
+     "Conta do casal: "+(currentUser.email||""));
+  }catch(e){
+   console.warn("DinDin sync push",e);
+   if(currentUser)
+    app.setSyncStatus("Guardado neste celular. A sincronização tenta de novo quando der.",
+     "Conta do casal: "+(currentUser.email||""));
+  }
+ }
+
+ function push(stateSnapshot){
+  if(!currentUser)return;
+  pendingState=stateSnapshot;
+  clearTimeout(pushTimer);
+  pushTimer=setTimeout(flushPush,350);
+ }
+
+ window.DinDinSync={push};
+
+ function startListening(){
+  if(unsubscribe)unsubscribe();
+  unsubscribe=onSnapshot(casalRef,{includeMetadataChanges:true},snap=>{
+   if(!currentUser)return;
+   const account="Conta do casal: "+(currentUser.email||"");
+   if(!snap.exists()){
+    push(app.getState());
+    return;
+   }
+   const remote=snap.data();
+   const remoteAt=parseInt(remote.updatedAt)||0;
+   const localAt=parseInt(app.getState().updatedAt)||0;
+   if(snap.metadata.hasPendingWrites||remoteAt===lastPushedUpdatedAt){
+    if(!pendingState)app.setSyncStatus(
+     snap.metadata.hasPendingWrites
+      ?"Guardado neste celular; sincroniza quando a conexão voltar."
+      :"Sincronizado com o outro celular ✔",account);
+    return;
+   }
+   if(remoteAt>localAt){
+    app.applyRemoteState(remote);
+    app.setSyncStatus("Atualizado pelo outro celular ✔",account);
+   }else if(localAt>remoteAt){
+    push(app.getState());
+   }else{
+    app.setSyncStatus("Sincronizado com o outro celular ✔",account);
+   }
+  },error=>{
+   console.warn("DinDin sync listen",error);
+   if(currentUser)app.setSyncStatus(
+    "Não deu para ouvir a sincronização agora. Os dados seguem neste celular.",
+    "Conta do casal: "+(currentUser.email||""));
+  });
+ }
+
+ authToggle.addEventListener("click",()=>{
+  creatingAccount=!creatingAccount;
+  authErr.textContent="";
+  authSubmit.textContent=creatingAccount?"Criar conta do casal":"Entrar";
+  authToggle.textContent=creatingAccount
+   ?"Já temos conta. Quero entrar"
+   :"Primeiro acesso? Criar conta do casal";
+  authIntro.innerHTML=creatingAccount
+   ?"Cria a conta única do casal.<br>Depois é só entrar com o mesmo email e senha nos dois celulares."
+   :"Entra com o email e a senha do casal.<br>Os gastos sincronizam nos dois celulares.";
+  document.getElementById("authPassword").autocomplete=
+   creatingAccount?"new-password":"current-password";
+ });
+
+ authForm.addEventListener("submit",async ev=>{
+  ev.preventDefault();
+  const email=document.getElementById("authEmail").value.trim();
+  const password=document.getElementById("authPassword").value;
+  authErr.textContent="";
+  authSubmit.disabled=true;
+  authSubmit.textContent=creatingAccount?"Criando…":"Entrando…";
+  try{
+   if(creatingAccount)await createUserWithEmailAndPassword(auth,email,password);
+   else await signInWithEmailAndPassword(auth,email,password);
+  }catch(e){
+   authErr.textContent=friendlyError(e);
+  }finally{
+   authSubmit.disabled=false;
+   authSubmit.textContent=creatingAccount?"Criar conta do casal":"Entrar";
+  }
+ });
+
+ document.getElementById("signOutBtn").addEventListener("click",async()=>{
+  if(!confirm("Sair da conta do casal neste celular? Os dados continuam guardados aqui e na nuvem."))return;
+  if(unsubscribe){unsubscribe();unsubscribe=null;}
+  pendingState=null;
+  await signOut(auth);
+ });
+
+ window.addEventListener("online",()=>{if(pendingState)flushPush();});
+
+ setPersistence(auth,browserLocalPersistence).catch(()=>{});
+ onAuthStateChanged(auth,user=>{
+  currentUser=user;
+  if(user){
+   authBox.classList.remove("on");
+   app.setSyncStatus("Conectando à sincronização…","Conta do casal: "+(user.email||""));
+   startListening();
+  }else{
+   if(unsubscribe){unsubscribe();unsubscribe=null;}
+   authBox.classList.add("on");
+   app.setSyncStatus("Entre com a conta do casal para sincronizar os dois celulares.");
+  }
+ });
+}
 </script>
 </body>
 </html>
